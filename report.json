@@ -1,6 +1,108 @@
 {
-  "status": "failed",
-  "stage": "assemble",
-  "error": "final yaml invalid",
-  "built_at_utc": "2026-12-28T13:59:17.989355+00:00"
+  "built_at_utc": "2026-12-28T14:09:49.305763+00:00",
+  "measurement_point": "GitHub Actions runner (not user home network); delays are runner-relative",
+  "free_candidates": 279,
+  "free_working": 192,
+  "free_selected": 40,
+  "free_regions": {
+    "HK": 10,
+    "JP": 16,
+    "KR": 4,
+    "SG": 10
+  },
+  "free_delays_ms": [
+    311,
+    313,
+    318,
+    356,
+    370,
+    378,
+    401,
+    413,
+    455,
+    459,
+    467,
+    477,
+    484,
+    486,
+    495,
+    496,
+    502,
+    505,
+    520,
+    529,
+    531,
+    534,
+    548,
+    556,
+    567,
+    568,
+    569,
+    572,
+    572,
+    574,
+    582,
+    591,
+    593,
+    594,
+    594,
+    596,
+    598,
+    606,
+    608,
+    616
+  ],
+  "jp_borrow_nodes": 16,
+  "warp_ping_alive": 762,
+  "warp_tested": 22,
+  "warp_best": [
+    {
+      "ip": "162.159.192.1",
+      "delays": [
+        46,
+        1028,
+        1028,
+        1026
+      ],
+      "median": 1027.0,
+      "ok_count": 4,
+      "spread": 982
+    },
+    {
+      "ip": "162.159.195.227",
+      "delays": [
+        46,
+        1025,
+        1026,
+        3026
+      ],
+      "median": 1025.5,
+      "ok_count": 4,
+      "spread": 2980
+    },
+    {
+      "ip": "162.159.195.23",
+      "delays": [
+        5026,
+        1025,
+        1028,
+        1031
+      ],
+      "median": 1029.5,
+      "ok_count": 4,
+      "spread": 4001
+    }
+  ],
+  "warp_colo": {
+    "colo": null,
+    "loc": null,
+    "warp": null
+  },
+  "warp_group_order": [
+    "WARP-JP",
+    "WARP-1",
+    "WARP-2",
+    "WARP-3"
+  ],
+  "test_url": "https://cp.cloudflare.com/generate_204"
 }
