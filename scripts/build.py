@@ -33,7 +33,9 @@ def sh(cmd, **kw):
     return subprocess.run(cmd, shell=True, text=True, capture_output=True, **kw)
 
 def download(url, dest):
-    urllib.request.urlretrieve(url, dest)
+    req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36'})
+    with urllib.request.urlopen(req, timeout=90) as r, open(dest, 'wb') as f:
+        f.write(r.read())
 
 def fetch_candidates():
     seen, cand = set(), []
@@ -90,8 +92,8 @@ class Mihomo:
                 self.opener.open(f'http://127.0.0.1:{port}/version', timeout=2); return
             except Exception: time.sleep(0.2)
         raise RuntimeError('mihomo did not start')
-    def delay(self, name, timeout=6000):
-        q = urllib.parse.urlencode({'url': TEST_URL, 'timeout': timeout})
+    def delay(self, name, timeout=6000, url=TEST_URL):
+        q = urllib.parse.urlencode({'url': url, 'timeout': timeout})
         url = f"http://127.0.0.1:{self.port}/proxies/{urllib.parse.quote(name)}/delay?{q}"
         try:
             with self.opener.open(url, timeout=timeout / 1000 + 10) as r:
@@ -105,7 +107,7 @@ class Mihomo:
         self.opener.open(req, timeout=5).read()
     def trace_via_mixed(self):
         # curl through mihomo mixed port; parse colo/loc only
-        r = sh(f"curl -s --noproxy '*' -x http://127.0.0.1:{self.mixed} --max-time 20 https://cp.cloudflare.com/cdn-cgi/trace")
+        r = sh(f"curl -s -x http://127.0.0.1:{self.mixed} --max-time 20 https://cp.cloudflare.com/cdn-cgi/trace")
         d = dict(line.split('=', 1) for line in r.stdout.strip().splitlines() if '=' in line)
         return {k: d.get(k) for k in ('colo', 'loc', 'warp')}
     def stop(self):
@@ -124,8 +126,19 @@ def test_free(mihomo, cand):
            'rules': ['MATCH,TEST']}
     m = Mihomo(mihomo, cfg)
     try:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=48) as ex:
             delays = list(ex.map(lambda nm: m.delay(nm, 6000), [x[0] for x in meta]))
+        ok_count = sum(1 for d in delays if d)
+        print('free ok primary', ok_count, '/', len(meta), flush=True)
+        if ok_count < 15:
+            # generate_204 can 403 on some exit IPs while the node itself works;
+            # retest failures against trace to tell dead nodes from bot checks.
+            failed = [i for i, d in enumerate(delays) if not d]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=48) as ex:
+                d2 = list(ex.map(lambda i: m.delay(meta[i][0], 6000, 'https://cp.cloudflare.com/cdn-cgi/trace'), failed))
+            for i, d in zip(failed, d2):
+                if d: delays[i] = d
+            print('free ok after trace fallback', sum(1 for d in delays if d), '/', len(meta), flush=True)
     finally:
         m.stop()
     ok = [{'region': c['region'], 'proxy': c['proxy'], 'delay': d} for (nm, c), d in zip(meta, delays) if d]
@@ -146,8 +159,16 @@ def register_warp(wgcf):
         p = os.path.join(wd, f)
         if os.path.exists(p): os.remove(p)
     r = sh(f'cd {wd} && {wgcf} register --accept-tos')
+    if r.returncode != 0 and '429' not in (r.stdout + r.stderr):
+        print('wgcf register failed once, retrying after 20s:', (r.stdout + r.stderr)[-400:], flush=True)
+        time.sleep(20)
+        for f in ('wgcf-account.toml', 'wgcf-profile.conf'):
+            p = os.path.join(wd, f)
+            if os.path.exists(p): os.remove(p)
+        r = sh(f'cd {wd} && {wgcf} register --accept-tos')
     if r.returncode != 0:
-        print('wgcf register failed:', (r.stdout + r.stderr)[-800:]); raise RuntimeError('wgcf register failed')
+        tail = re.sub(r'[A-Za-z0-9+/=_-]{32,}', '***', (r.stdout + r.stderr)[-800:])
+        print('wgcf register failed:', tail); raise RuntimeError('wgcf register failed: ' + tail[-300:])
     r = sh(f'cd {wd} && {wgcf} generate')
     if r.returncode != 0:
         print('wgcf generate failed:', (r.stdout + r.stderr)[-800:]); raise RuntimeError('wgcf generate failed')
@@ -259,16 +280,31 @@ def assemble(free, warp, best):
     }
     return cfg, free_names, jp_names, warp_names
 
+STAGE = {'stage': 'init'}
 def main():
-    mihomo, wgcf = ensure_tools()
-    cand = fetch_candidates()
-    free, free_ok = test_free(mihomo, cand)
-    if len(free) < 10: raise RuntimeError(f'too few working free nodes: {len(free)}')
-    warp = register_warp(wgcf)
-    alive = scan_warp_ips()
-    best, colo, scored = test_warp(mihomo, warp, alive)
+    try:
+        return run()
+    except Exception as e:
+        # Self-diagnose: commit a sanitized failure report so the cause is
+        # visible without Actions log access. Never includes secrets.
+        msg = re.sub(r'[A-Za-z0-9+/=_-]{32,}', '***', str(e))[:500]
+        report = {'status': 'failed', 'stage': STAGE['stage'], 'error': msg,
+                  'built_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat()}
+        json.dump(report, open(os.path.join(ROOT, 'report.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
+        print('FAILED', report, flush=True)
+        sh(f'cd {ROOT} && git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com" && git add report.json && git commit -m "build failed at {STAGE["stage"]} [skip ci]" && git push')
+        raise
+
+def run():
+    STAGE['stage'] = 'tools'; mihomo, wgcf = ensure_tools()
+    STAGE['stage'] = 'fetch_candidates'; cand = fetch_candidates()
+    STAGE['stage'] = 'test_free'; free, free_ok = test_free(mihomo, cand)
+    if len(free) < 15: raise RuntimeError(f'too few working free nodes: {len(free)} (working total {free_ok})')
+    STAGE['stage'] = 'register_warp'; warp = register_warp(wgcf)
+    STAGE['stage'] = 'scan_warp'; alive = scan_warp_ips()
+    STAGE['stage'] = 'test_warp'; best, colo, scored = test_warp(mihomo, warp, alive)
     if not best: raise RuntimeError('no working WARP endpoint')
-    cfg, free_names, jp_names, warp_names = assemble(free, warp, best)
+    STAGE['stage'] = 'assemble'; cfg, free_names, jp_names, warp_names = assemble(free, warp, best)
     out = os.path.join(ROOT, 'sub.yaml')
     yaml.safe_dump(cfg, open(out, 'w', encoding='utf-8'), allow_unicode=True, sort_keys=False)
     r = sh(f'{mihomo} -t -d {WORK} -f {out}')
