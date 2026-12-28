@@ -1,0 +1,36 @@
+name: build-sub
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/build-sub.yml'
+permissions:
+  contents: write
+concurrency:
+  group: build-sub
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyyaml
+      - name: Build subscription (free nodes delay test + wgcf WARP + IP scan)
+        run: python3 scripts/build.py
+      - name: Commit sub.yaml and report.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sub.yaml report.json
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git commit -m "build subscription $(date -u +%F) [skip ci]"
+          git push
+      - name: Summary
+        run: |
+          echo "commit: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          cat report.json >> "$GITHUB_STEP_SUMMARY"
