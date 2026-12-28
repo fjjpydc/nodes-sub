@@ -265,7 +265,7 @@ def assemble(free, warp, best):
         'mixed-port': 7890, 'allow-lan': False, 'mode': 'rule', 'log-level': 'info', 'ipv6': True,
         'external-controller': '127.0.0.1:9090',
         'geodata-mode': True, 'geo-auto-update': True, 'geo-update-interval': 24,
-        'geox-url': {'geoip': 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.metadb',
+        'geox-url': {'geoip': 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat',
                      'geosite': 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat'},
         'dns': {'enable': True, 'ipv6': True, 'enhanced-mode': 'fake-ip', 'fake-ip-range': '198.18.0.1/16',
                 'nameserver': ['223.5.5.5', '119.29.29.29'], 'fallback': ['1.1.1.1', '8.8.8.8']},
@@ -309,7 +309,7 @@ def run():
     yaml.safe_dump(cfg, open(out, 'w', encoding='utf-8'), allow_unicode=True, sort_keys=False)
     r = sh(f'{mihomo} -t -d {WORK} -f {out}')
     print('final config test rc=', r.returncode)
-    if r.returncode != 0: print(r.stdout[-1500:], r.stderr[-1500:]); raise RuntimeError('final yaml invalid')
+    if r.returncode != 0: raise RuntimeError('final yaml invalid: ' + (r.stdout + r.stderr)[-600:])
     report = {
         'built_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
         'measurement_point': 'GitHub Actions runner (not user home network); delays are runner-relative',
